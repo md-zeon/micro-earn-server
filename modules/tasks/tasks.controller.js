@@ -1,16 +1,105 @@
+const { ObjectId } = require("mongodb");
+const sanitizeHtml = require("sanitize-html");
 const { tasksCollection, usersCollection } = require("../../config/mongodb");
+
+const RICH_TEXT_OPTIONS = {
+	allowedTags: [
+		"p",
+		"br",
+		"strong",
+		"em",
+		"b",
+		"i",
+		"ul",
+		"ol",
+		"li",
+		"h2",
+		"h3",
+		"h4",
+		"a",
+		"code",
+		"pre",
+		"blockquote",
+	],
+	allowedAttributes: {
+		a: ["href", "title", "target", "rel"],
+	},
+	transformTags: {
+		a: (tagName, attribs) => {
+			if (attribs.href) {
+				attribs.href = attribs.href.replace(/^\s*javascript:/i, "#");
+			}
+			return {
+				tagName,
+				attribs: { ...attribs, target: "_blank", rel: "noopener noreferrer" },
+			};
+		},
+	},
+};
+
+const sanitizeRichText = (value) =>
+	typeof value === "string" ? sanitizeHtml(value, RICH_TEXT_OPTIONS) : value;
+
+const toObjectId = (value) => {
+	try {
+		return new ObjectId(value);
+	} catch {
+		return null;
+	}
+};
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const createTask = async (req, res) => {
 	try {
 		const newTask = req?.body || {};
-		// console.log("New Task Payload:", newTask);
-		newTask.total_workers = newTask?.required_workers;
+		if (typeof newTask?.task_detail === "string") {
+			newTask.task_detail = sanitizeRichText(newTask.task_detail);
+		}
+		if (typeof newTask?.submission_info === "string") {
+			newTask.submission_info = sanitizeRichText(newTask.submission_info);
+		}
+
+		const requiredWorkers = Number(newTask?.required_workers) || 0;
+		const payableAmount = Number(newTask?.payable_amount) || 0;
+		const totalCost = requiredWorkers * payableAmount;
+		if (requiredWorkers <= 0 || payableAmount <= 0) {
+			return res.status(400).send({ message: "Invalid task budget" });
+		}
+
+		const buyerEmail = req?.decoded?.email || newTask?.posted_by;
+		newTask.posted_by = buyerEmail;
+		newTask.total_workers = requiredWorkers;
 		newTask.createdAt = new Date().toISOString();
 		newTask.updatedAt = new Date().toISOString();
 		newTask.status = "active";
-		const result = await tasksCollection.insertOne(newTask);
-		// console.log("Task created successfully:", result);
-		res.send(result);
+
+		const buyer = await usersCollection.findOne({ email: buyerEmail });
+		if (!buyer) {
+			return res.status(404).send({ message: "Buyer not found" });
+		}
+		if ((buyer?.microCoins || 0) < totalCost) {
+			return res.status(400).send({ message: "Insufficient coins for this task" });
+		}
+
+		const deduction = await usersCollection.updateOne(
+			{ email: buyerEmail, microCoins: { $gte: totalCost } },
+			{ $inc: { microCoins: -totalCost } },
+		);
+		if (deduction.matchedCount === 0) {
+			return res.status(400).send({ message: "Insufficient coins for this task" });
+		}
+
+		try {
+			const result = await tasksCollection.insertOne(newTask);
+			res.send(result);
+		} catch (insertErr) {
+			await usersCollection.updateOne(
+				{ email: buyerEmail },
+				{ $inc: { microCoins: totalCost } },
+			);
+			throw insertErr;
+		}
 	} catch (err) {
 		// console.log("Error creating task:", err);
 		res.status(500).send({ message: "Internal Server Error" });
@@ -19,12 +108,109 @@ const createTask = async (req, res) => {
 
 const getAllTasks = async (req, res) => {
 	try {
-		const tasks = await tasksCollection
-			.find({ required_workers: { $gt: 0 } })
-			.toArray();
-		res.send(tasks);
+		const {
+			search,
+			category,
+			sort,
+			minPay,
+			maxPay,
+			exclude,
+			page,
+			limit,
+		} = req?.query || {};
+		const query = { required_workers: { $gt: 0 } };
+
+		if (exclude) {
+			const id = toObjectId(exclude);
+			if (id) query._id = { $ne: id };
+		}
+
+		if (search && search.trim()) {
+			const regex = new RegExp(escapeRegex(search.trim()), "i");
+			query.$or = [{ task_title: regex }, { task_detail: regex }];
+		}
+
+		if (category) {
+			query.category = category;
+		}
+
+		if (minPay || maxPay) {
+			query.payable_amount = {};
+			if (minPay) query.payable_amount.$gte = parseInt(minPay, 10);
+			if (maxPay) query.payable_amount.$lte = parseInt(maxPay, 10);
+		}
+
+		let sortStage = { createdAt: -1 };
+		switch (sort) {
+			case "highest-pay":
+				sortStage = { payable_amount: -1 };
+				break;
+			case "lowest-pay":
+				sortStage = { payable_amount: 1 };
+				break;
+			case "deadline-soon":
+				sortStage = { completion_deadline: 1 };
+				break;
+			case "deadline-far":
+				sortStage = { completion_deadline: -1 };
+				break;
+			default:
+				sortStage = { createdAt: -1 };
+		}
+
+		const pageNum = Math.max(1, parseInt(page, 10) || 1);
+		const pageSize = Math.min(50, Math.max(1, parseInt(limit, 10) || 9));
+
+		const [total, data, boardStats] = await Promise.all([
+			tasksCollection.countDocuments(query),
+			tasksCollection
+				.find(query)
+				.sort(sortStage)
+				.skip((pageNum - 1) * pageSize)
+				.limit(pageSize)
+				.toArray(),
+			tasksCollection
+				.aggregate([
+					{ $match: { required_workers: { $gt: 0 } } },
+					{
+						$group: {
+							_id: null,
+							totalSlots: { $sum: "$required_workers" },
+							maxPay: { $max: "$payable_amount" },
+						},
+					},
+				])
+				.toArray(),
+		]);
+
+		res.send({
+			data,
+			total,
+			page: pageNum,
+			pageSize,
+			aggregate: {
+				totalSlots: boardStats[0]?.totalSlots || 0,
+				maxPay: boardStats[0]?.maxPay || 0,
+			},
+		});
 	} catch (err) {
-		// console.error("Error fetching tasks for worker:", err);
+		// console.error("Error fetching tasks:", err);
+		res.status(500).send({ message: "Internal Server Error" });
+	}
+};
+
+const getTaskCategories = async (req, res) => {
+	try {
+		const result = await tasksCollection
+			.aggregate([
+				{ $group: { _id: "$category" } },
+				{ $match: { _id: { $nin: [null, ""] } } },
+				{ $sort: { _id: 1 } },
+			])
+			.toArray();
+		res.send({ data: result.map((item) => item._id) });
+	} catch (err) {
+		// console.error("Error fetching task categories:", err);
 		res.status(500).send({ message: "Internal Server Error" });
 	}
 };
@@ -50,6 +236,17 @@ const deleteTask = async (req, res) => {
 		if (!task) {
 			return res.status(404).send({ message: "Task not found!" });
 		}
+		if (task?.posted_by !== req?.decoded?.email) {
+			return res.status(403).send({ message: "You can only delete your own tasks" });
+		}
+		if (task?.status === "active") {
+			const refundAmount =
+				(task?.required_workers || 0) * (task?.payable_amount || 0);
+			await usersCollection.updateOne(
+				{ email: task.posted_by },
+				{ $inc: { microCoins: refundAmount } },
+			);
+		}
 		const result = await tasksCollection.deleteOne(query);
 		res.send(result);
 	} catch (err) {
@@ -70,8 +267,8 @@ const updateTask = async (req, res) => {
 		const updateDoc = {
 			$set: {
 				task_title: updates?.task_title,
-				task_detail: updates?.task_detail,
-				submission_info: updates?.submission_info,
+				task_detail: sanitizeRichText(updates?.task_detail),
+				submission_info: sanitizeRichText(updates?.submission_info),
 				updatedAt: new Date().toISOString(),
 			},
 		};
@@ -135,7 +332,11 @@ const getTasksForWorker = async (req, res) => {
 const getTaskById = async (req, res) => {
 	try {
 		const taskId = req?.params?.id;
-		const query = { _id: new ObjectId(taskId) };
+		const id = toObjectId(taskId);
+		if (!id) {
+			return res.status(404).send({ message: "Task not found!" });
+		}
+		const query = { _id: id };
 		const task = await tasksCollection.findOne(query);
 		if (!task) {
 			return res.status(404).send({ message: "Task not found!" });
@@ -193,6 +394,7 @@ const deleteTaskByAdmin = async (req, res) => {
 const tasksController = {
 	createTask,
 	getAllTasks,
+	getTaskCategories,
 	getMyTasks,
 	deleteTask,
 	updateTask,

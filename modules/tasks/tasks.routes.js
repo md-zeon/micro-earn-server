@@ -28,8 +28,19 @@ router.get(
 	tasksController.getMyTasks,
 );
 
-// Get single task by ID
-router.get("/:id", verifyFirebaseToken, tasksController.getTaskById);
+// Worker Routes
+router.get(
+	"/tasks-for-worker",
+	verifyFirebaseToken,
+	verifyWorker,
+	tasksController.getTasksForWorker,
+);
+
+// Task categories (Public Route)
+router.get("/task-categories", tasksController.getTaskCategories);
+
+// Get single task by ID (Public Route)
+router.get("/:id", tasksController.getTaskById);
 
 // Delete Task
 router.delete(
@@ -45,14 +56,6 @@ router.patch(
 	verifyFirebaseToken,
 	verifyBuyer,
 	tasksController.updateTask,
-);
-
-// Worker Routes
-router.get(
-	"/tasks-for-worker",
-	verifyFirebaseToken,
-	verifyWorker,
-	tasksController.getTasksForWorker,
 );
 
 // Update Workers (increase/decrease)

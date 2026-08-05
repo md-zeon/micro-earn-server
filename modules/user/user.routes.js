@@ -20,12 +20,8 @@ router.get(
 	userController.getAvailableCoins,
 );
 
-// Update Micro Coins (increase/decrease)
-router.patch(
-	"/update-coins/:email",
-	verifyFirebaseToken,
-	userController.updateMicroCoins,
-);
+// get full profile with role-based stats
+router.get("/me", verifyFirebaseToken, userController.getProfile);
 
 // delete a user (admin only)
 router.delete(
@@ -45,6 +41,9 @@ router.patch(
 
 // Top 6 workers
 router.get("/top-workers", userController.getTopWorkers);
+
+// Public worker profile
+router.get("/:id/public", userController.getPublicProfile);
 
 // Update User Profile
 router.patch(

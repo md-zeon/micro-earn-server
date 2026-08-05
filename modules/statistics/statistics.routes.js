@@ -54,6 +54,30 @@ router.get(
 	statisticsController.getAdminUserStatistics,
 );
 
+// Admin revenue statistics
+router.get(
+	"/admin/revenue-stats",
+	verifyFirebaseToken,
+	verifyAdmin,
+	statisticsController.getAdminRevenueStatistics,
+);
+
+// Admin withdrawal statistics
+router.get(
+	"/admin/withdrawal-stats",
+	verifyFirebaseToken,
+	verifyAdmin,
+	statisticsController.getAdminWithdrawalStatistics,
+);
+
+// Admin top tasks by submissions
+router.get(
+	"/admin/top-tasks",
+	verifyFirebaseToken,
+	verifyAdmin,
+	statisticsController.getAdminTopTasks,
+);
+
 // Admin total stats
 router.get(
 	"/admin/stats",
