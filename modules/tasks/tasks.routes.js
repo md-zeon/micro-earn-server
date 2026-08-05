@@ -28,8 +28,8 @@ router.get(
 	tasksController.getMyTasks,
 );
 
-// Get single task by ID
-router.get("/:id", verifyFirebaseToken, tasksController.getTaskById);
+// Get single task by ID (Public Route)
+router.get("/:id", tasksController.getTaskById);
 
 // Delete Task
 router.delete(

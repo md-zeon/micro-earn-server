@@ -1,3 +1,4 @@
+const { ObjectId } = require("mongodb");
 const { tasksCollection, usersCollection } = require("../../config/mongodb");
 
 const createTask = async (req, res) => {
@@ -19,10 +20,19 @@ const createTask = async (req, res) => {
 
 const getAllTasks = async (req, res) => {
 	try {
-		const tasks = await tasksCollection
-			.find({ required_workers: { $gt: 0 } })
-			.toArray();
-		res.send(tasks);
+		const query = { required_workers: { $gt: 0 } };
+
+		if (req?.query?.exclude) {
+			query._id = { $ne: new ObjectId(req.query.exclude) };
+		}
+
+		const limit = parseInt(req?.query?.limit, 10);
+		const tasks = tasksCollection.find(query).sort({ createdAt: -1 });
+		if (!Number.isNaN(limit) && limit > 0) {
+			tasks.limit(limit);
+		}
+
+		res.send(await tasks.toArray());
 	} catch (err) {
 		// console.error("Error fetching tasks for worker:", err);
 		res.status(500).send({ message: "Internal Server Error" });
