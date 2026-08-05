@@ -1,3 +1,4 @@
+const { ObjectId } = require("mongodb");
 const {
 	submissionsCollection,
 	usersCollection,
@@ -5,6 +6,14 @@ const {
 	tasksCollection,
 	withdrawalsCollection,
 } = require("../../config/mongodb");
+
+const toObjectIdSafe = (value) => {
+	try {
+		return new ObjectId(value);
+	} catch {
+		return null;
+	}
+};
 
 const monthKey = (date) => {
 	const d = new Date(date);
@@ -268,6 +277,39 @@ const getAdminWithdrawalStatistics = async (req, res) => {
 	}
 };
 
+const getAdminTopTasks = async (req, res) => {
+	try {
+		const grouped = await submissionsCollection
+			.aggregate([
+				{ $group: { _id: "$task_id", submissions: { $sum: 1 } } },
+				{ $sort: { submissions: -1 } },
+				{ $limit: 5 },
+			])
+			.toArray();
+
+		const ids = grouped.map((g) => toObjectIdSafe(g._id)).filter(Boolean);
+		const tasks = ids.length
+			? await tasksCollection.find({ _id: { $in: ids } }).toArray()
+			: [];
+		const taskMap = new Map(tasks.map((t) => [String(t._id), t]));
+
+		const data = grouped.map((g) => {
+			const task = taskMap.get(String(g._id));
+			return {
+				_id: g._id,
+				task_title: task?.task_title ?? "Unknown task",
+				payable_amount: task?.payable_amount ?? 0,
+				submissions: g.submissions,
+			};
+		});
+
+		res.send({ data });
+	} catch (error) {
+		console.error("Failed to fetch admin top tasks:", error);
+		res.status(500).send({ message: "Internal Server Error" });
+	}
+};
+
 const getAdminTotalStatistics = async (req, res) => {
 	const workers = await usersCollection.countDocuments({
 		role: "worker",
@@ -328,6 +370,7 @@ const statisticsController = {
 	getAdminUserStatistics,
 	getAdminRevenueStatistics,
 	getAdminWithdrawalStatistics,
+	getAdminTopTasks,
 	getAdminTotalStatistics,
 	getTotalStatistics,
 };

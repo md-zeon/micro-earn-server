@@ -70,6 +70,14 @@ router.get(
 	statisticsController.getAdminWithdrawalStatistics,
 );
 
+// Admin top tasks by submissions
+router.get(
+	"/admin/top-tasks",
+	verifyFirebaseToken,
+	verifyAdmin,
+	statisticsController.getAdminTopTasks,
+);
+
 // Admin total stats
 router.get(
 	"/admin/stats",
