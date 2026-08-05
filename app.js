@@ -8,6 +8,7 @@ const submissionRoutes = require("./modules/submissions/submissions.routes");
 const withdrawalsRoutes = require("./modules/withdrawals/withdrawals.routes");
 const statisticsRoutes = require("./modules/statistics/statistics.routes");
 const notificationsRoutes = require("./modules/notifications/notifications.routes");
+const adminRoutes = require("./modules/admin/admin.routes");
 const config = require("./config");
 const app = express();
 require("./config/firebase");
@@ -44,6 +45,9 @@ async function run() {
 
 		// Notifications Routes
 		app.use("/notifications", notificationsRoutes);
+
+		// Admin Routes
+		app.use("/admin", adminRoutes);
 
 		// Send a ping to confirm a successful connection
 		// await client.db("admin").command({ ping: 1 });
