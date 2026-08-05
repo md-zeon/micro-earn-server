@@ -1,5 +1,17 @@
 const { ObjectId } = require("mongodb");
-const { usersCollection } = require("../../config/mongodb");
+const {
+	usersCollection,
+	tasksCollection,
+	submissionsCollection,
+} = require("../../config/mongodb");
+
+const toObjectId = (value) => {
+	try {
+		return new ObjectId(value);
+	} catch {
+		return null;
+	}
+};
 
 const createUser = async (req, res) => {
 	const userData = req.body;
@@ -57,6 +69,68 @@ const getAvailableCoins = async (req, res) => {
 		res.send({ microCoins: user?.microCoins });
 	} catch (error) {
 		console.error("Error getting available coins:", error);
+		res.status(500).send({ message: "Internal Server Error" });
+	}
+};
+
+const getProfile = async (req, res) => {
+	try {
+		const email = req?.decoded?.email;
+		const user = await usersCollection.findOne({ email });
+		if (!user) {
+			return res.status(404).send({ message: "User Not Found" });
+		}
+
+		const stats = {};
+		const { role } = user;
+
+		if (role === "worker") {
+			const [submissions] = await Promise.all([
+				submissionsCollection.find({ worker_email: email }).toArray(),
+			]);
+			const approved = submissions.filter((s) => s?.status === "approved");
+			const pending = submissions.filter((s) => s?.status === "pending");
+
+			const taskIds = approved
+				.map((s) => toObjectId(s?.task_id))
+				.filter(Boolean);
+
+			let totalEarned = 0;
+			if (taskIds.length > 0) {
+				const tasks = await tasksCollection
+					.find({ _id: { $in: taskIds } })
+					.toArray();
+				const amountByTask = new Map(
+					tasks.map((t) => [String(t?._id), Number(t?.payable_amount) || 0]),
+				);
+				totalEarned = approved.reduce(
+					(sum, s) => sum + (amountByTask.get(String(s?.task_id)) || 0),
+					0,
+				);
+			}
+
+			stats.completedTasks = approved.length;
+			stats.pendingSubmissions = pending.length;
+			stats.totalEarned = totalEarned;
+		} else if (role === "buyer") {
+			const [tasks, submissions] = await Promise.all([
+				tasksCollection.find({ posted_by: email }).toArray(),
+				submissionsCollection.find({ buyer_email: email }).toArray(),
+			]);
+
+			stats.postedTasks = tasks.length;
+			stats.activeTasks = tasks.filter((t) => t?.status === "active").length;
+			stats.totalSpent = tasks.reduce(
+				(sum, t) =>
+					sum + (Number(t?.payable_amount) || 0) * (Number(t?.total_workers) || 0),
+				0,
+			);
+			stats.receivedSubmissions = submissions.length;
+		}
+
+		res.send({ user, stats });
+	} catch (error) {
+		console.error("Error getting profile:", error);
 		res.status(500).send({ message: "Internal Server Error" });
 	}
 };
@@ -166,6 +240,7 @@ const userController = {
 	createUser,
 	getUserRole,
 	getAvailableCoins,
+	getProfile,
 	updateMicroCoins,
 	getAllUsers,
 	deleteUser,

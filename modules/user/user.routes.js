@@ -20,6 +20,9 @@ router.get(
 	userController.getAvailableCoins,
 );
 
+// get full profile with role-based stats
+router.get("/me", verifyFirebaseToken, userController.getProfile);
+
 // Update Micro Coins (increase/decrease)
 router.patch(
 	"/update-coins/:email",
