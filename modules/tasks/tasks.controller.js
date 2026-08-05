@@ -59,13 +59,47 @@ const createTask = async (req, res) => {
 		if (typeof newTask?.submission_info === "string") {
 			newTask.submission_info = sanitizeRichText(newTask.submission_info);
 		}
-		newTask.total_workers = newTask?.required_workers;
+
+		const requiredWorkers = Number(newTask?.required_workers) || 0;
+		const payableAmount = Number(newTask?.payable_amount) || 0;
+		const totalCost = requiredWorkers * payableAmount;
+		if (requiredWorkers <= 0 || payableAmount <= 0) {
+			return res.status(400).send({ message: "Invalid task budget" });
+		}
+
+		const buyerEmail = req?.decoded?.email || newTask?.posted_by;
+		newTask.posted_by = buyerEmail;
+		newTask.total_workers = requiredWorkers;
 		newTask.createdAt = new Date().toISOString();
 		newTask.updatedAt = new Date().toISOString();
 		newTask.status = "active";
-		const result = await tasksCollection.insertOne(newTask);
-		// console.log("Task created successfully:", result);
-		res.send(result);
+
+		const buyer = await usersCollection.findOne({ email: buyerEmail });
+		if (!buyer) {
+			return res.status(404).send({ message: "Buyer not found" });
+		}
+		if ((buyer?.microCoins || 0) < totalCost) {
+			return res.status(400).send({ message: "Insufficient coins for this task" });
+		}
+
+		const deduction = await usersCollection.updateOne(
+			{ email: buyerEmail, microCoins: { $gte: totalCost } },
+			{ $inc: { microCoins: -totalCost } },
+		);
+		if (deduction.matchedCount === 0) {
+			return res.status(400).send({ message: "Insufficient coins for this task" });
+		}
+
+		try {
+			const result = await tasksCollection.insertOne(newTask);
+			res.send(result);
+		} catch (insertErr) {
+			await usersCollection.updateOne(
+				{ email: buyerEmail },
+				{ $inc: { microCoins: totalCost } },
+			);
+			throw insertErr;
+		}
 	} catch (err) {
 		// console.log("Error creating task:", err);
 		res.status(500).send({ message: "Internal Server Error" });
@@ -201,6 +235,17 @@ const deleteTask = async (req, res) => {
 		const task = await tasksCollection.findOne(query);
 		if (!task) {
 			return res.status(404).send({ message: "Task not found!" });
+		}
+		if (task?.posted_by !== req?.decoded?.email) {
+			return res.status(403).send({ message: "You can only delete your own tasks" });
+		}
+		if (task?.status === "active") {
+			const refundAmount =
+				(task?.required_workers || 0) * (task?.payable_amount || 0);
+			await usersCollection.updateOne(
+				{ email: task.posted_by },
+				{ $inc: { microCoins: refundAmount } },
+			);
 		}
 		const result = await tasksCollection.deleteOne(query);
 		res.send(result);

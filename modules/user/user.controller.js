@@ -140,24 +140,6 @@ const getProfile = async (req, res) => {
 	}
 };
 
-const updateMicroCoins = async (req, res) => {
-	try {
-		const email = req?.params?.email;
-		const { coinsToUpdate, status } = req?.body || {};
-		const filter = { email: email };
-		const updateDoc = {
-			$inc: {
-				microCoins: status === "decrease" ? -coinsToUpdate : coinsToUpdate,
-			},
-		};
-		const result = await usersCollection.updateOne(filter, updateDoc);
-		res.send(result);
-	} catch (error) {
-		console.error("Error updating micro coins:", error);
-		res.status(500).send({ message: "Internal Server Error" });
-	}
-};
-
 const getAllUsers = async (req, res) => {
 	try {
 		const users = await usersCollection.find().toArray();
@@ -288,7 +270,6 @@ const userController = {
 	getUserRole,
 	getAvailableCoins,
 	getProfile,
-	updateMicroCoins,
 	getAllUsers,
 	deleteUser,
 	updateUserRole,

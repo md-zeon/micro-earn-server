@@ -54,12 +54,20 @@ const approveWithdrawRequest = async (req, res) => {
 			return res.status(400).send({ message: "Request already approved" });
 		}
 
-		// Decrement worker's coins atomically
-		const coins = withdrawal.withdrawal_coin || 0;
-		await usersCollection.updateOne(
-			{ email: withdrawal.worker_email },
+		// Decrement worker's coins atomically, only if balance covers it
+		const coins = Number(withdrawal.withdrawal_coin) || 0;
+		if (coins <= 0) {
+			return res.status(400).send({ message: "Invalid withdrawal amount" });
+		}
+		const coinUpdate = await usersCollection.updateOne(
+			{ email: withdrawal.worker_email, microCoins: { $gte: coins } },
 			{ $inc: { microCoins: -coins } },
 		);
+		if (coinUpdate.matchedCount === 0) {
+			return res
+				.status(400)
+				.send({ message: "Insufficient worker balance for this withdrawal" });
+		}
 
 		// Mark the request as approved
 		await withdrawalsCollection.updateOne(filter, {
