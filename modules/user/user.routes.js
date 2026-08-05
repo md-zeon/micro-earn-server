@@ -49,6 +49,9 @@ router.patch(
 // Top 6 workers
 router.get("/top-workers", userController.getTopWorkers);
 
+// Public worker profile
+router.get("/:id/public", userController.getPublicProfile);
+
 // Update User Profile
 router.patch(
 	"/update-profile",

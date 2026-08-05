@@ -74,6 +74,36 @@ const getAvailableCoins = async (req, res) => {
 	}
 };
 
+const getWorkerStats = async (email) => {
+	const submissions = await submissionsCollection
+		.find({ worker_email: email })
+		.toArray();
+	const approved = submissions.filter((s) => s?.status === "approved");
+	const pending = submissions.filter((s) => s?.status === "pending");
+
+	const taskIds = approved.map((s) => toObjectId(s?.task_id)).filter(Boolean);
+
+	let totalEarned = 0;
+	if (taskIds.length > 0) {
+		const tasks = await tasksCollection
+			.find({ _id: { $in: taskIds } })
+			.toArray();
+		const amountByTask = new Map(
+			tasks.map((t) => [String(t?._id), Number(t?.payable_amount) || 0]),
+		);
+		totalEarned = approved.reduce(
+			(sum, s) => sum + (amountByTask.get(String(s?.task_id)) || 0),
+			0,
+		);
+	}
+
+	return {
+		completedTasks: approved.length,
+		pendingSubmissions: pending.length,
+		totalEarned,
+	};
+};
+
 const getProfile = async (req, res) => {
 	try {
 		const email = req?.decoded?.email;
@@ -86,33 +116,7 @@ const getProfile = async (req, res) => {
 		const { role } = user;
 
 		if (role === "worker") {
-			const [submissions] = await Promise.all([
-				submissionsCollection.find({ worker_email: email }).toArray(),
-			]);
-			const approved = submissions.filter((s) => s?.status === "approved");
-			const pending = submissions.filter((s) => s?.status === "pending");
-
-			const taskIds = approved
-				.map((s) => toObjectId(s?.task_id))
-				.filter(Boolean);
-
-			let totalEarned = 0;
-			if (taskIds.length > 0) {
-				const tasks = await tasksCollection
-					.find({ _id: { $in: taskIds } })
-					.toArray();
-				const amountByTask = new Map(
-					tasks.map((t) => [String(t?._id), Number(t?.payable_amount) || 0]),
-				);
-				totalEarned = approved.reduce(
-					(sum, s) => sum + (amountByTask.get(String(s?.task_id)) || 0),
-					0,
-				);
-			}
-
-			stats.completedTasks = approved.length;
-			stats.pendingSubmissions = pending.length;
-			stats.totalEarned = totalEarned;
+			Object.assign(stats, await getWorkerStats(email));
 		} else if (role === "buyer") {
 			const [tasks, submissions] = await Promise.all([
 				tasksCollection.find({ posted_by: email }).toArray(),
@@ -226,6 +230,39 @@ const getTopWorkers = async (req, res) => {
 	}
 };
 
+const getPublicProfile = async (req, res) => {
+	try {
+		const id = req?.params?.id;
+		const objectId = toObjectId(id);
+		if (!objectId) {
+			return res.status(400).send({ message: "Invalid user id" });
+		}
+
+		const user = await usersCollection.findOne({ _id: objectId });
+		if (!user || user?.role !== "worker") {
+			return res.status(404).send({ message: "User Not Found" });
+		}
+
+		const stats = await getWorkerStats(user?.email);
+
+		res.send({
+			user: {
+				_id: user?._id,
+				name: user?.name,
+				photoURL: user?.photoURL,
+				email: user?.email,
+				role: user?.role,
+				microCoins: user?.microCoins,
+				createdAt: user?.createdAt,
+			},
+			stats,
+		});
+	} catch (error) {
+		console.error("Error getting public profile:", error);
+		res.status(500).send({ message: "Internal Server Error" });
+	}
+};
+
 const updateUserProfile = async (req, res) => {
 	try {
 		const email = req?.decoded?.email;
@@ -256,6 +293,7 @@ const userController = {
 	deleteUser,
 	updateUserRole,
 	getTopWorkers,
+	getPublicProfile,
 	updateUserProfile,
 };
 
