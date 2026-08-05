@@ -1,5 +1,44 @@
 const { ObjectId } = require("mongodb");
+const sanitizeHtml = require("sanitize-html");
 const { tasksCollection, usersCollection } = require("../../config/mongodb");
+
+const RICH_TEXT_OPTIONS = {
+	allowedTags: [
+		"p",
+		"br",
+		"strong",
+		"em",
+		"b",
+		"i",
+		"ul",
+		"ol",
+		"li",
+		"h2",
+		"h3",
+		"h4",
+		"a",
+		"code",
+		"pre",
+		"blockquote",
+	],
+	allowedAttributes: {
+		a: ["href", "title", "target", "rel"],
+	},
+	transformTags: {
+		a: (tagName, attribs) => {
+			if (attribs.href) {
+				attribs.href = attribs.href.replace(/^\s*javascript:/i, "#");
+			}
+			return {
+				tagName,
+				attribs: { ...attribs, target: "_blank", rel: "noopener noreferrer" },
+			};
+		},
+	},
+};
+
+const sanitizeRichText = (value) =>
+	typeof value === "string" ? sanitizeHtml(value, RICH_TEXT_OPTIONS) : value;
 
 const toObjectId = (value) => {
 	try {
@@ -14,7 +53,12 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const createTask = async (req, res) => {
 	try {
 		const newTask = req?.body || {};
-		// console.log("New Task Payload:", newTask);
+		if (typeof newTask?.task_detail === "string") {
+			newTask.task_detail = sanitizeRichText(newTask.task_detail);
+		}
+		if (typeof newTask?.submission_info === "string") {
+			newTask.submission_info = sanitizeRichText(newTask.submission_info);
+		}
 		newTask.total_workers = newTask?.required_workers;
 		newTask.createdAt = new Date().toISOString();
 		newTask.updatedAt = new Date().toISOString();
@@ -178,8 +222,8 @@ const updateTask = async (req, res) => {
 		const updateDoc = {
 			$set: {
 				task_title: updates?.task_title,
-				task_detail: updates?.task_detail,
-				submission_info: updates?.submission_info,
+				task_detail: sanitizeRichText(updates?.task_detail),
+				submission_info: sanitizeRichText(updates?.submission_info),
 				updatedAt: new Date().toISOString(),
 			},
 		};
