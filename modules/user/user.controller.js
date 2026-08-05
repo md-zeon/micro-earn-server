@@ -1,4 +1,5 @@
 const { ObjectId } = require("mongodb");
+const admin = require("../../config/firebase");
 const {
 	usersCollection,
 	tasksCollection,
@@ -172,7 +173,16 @@ const deleteUser = async (req, res) => {
 			return res.status(404).send({ message: "User not found" });
 		}
 		// delete user from firebase
-		await admin.auth().deleteUser(user?.uid);
+		if (user?.uid) {
+			try {
+				await admin.auth().deleteUser(user?.uid);
+			} catch (firebaseErr) {
+				console.error(
+					"Firebase delete failed (continuing):",
+					firebaseErr?.message,
+				);
+			}
+		}
 
 		// Delete from mongoDB
 		const result = await usersCollection.deleteOne(filter);

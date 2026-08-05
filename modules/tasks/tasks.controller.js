@@ -1,6 +1,14 @@
 const { ObjectId } = require("mongodb");
 const { tasksCollection, usersCollection } = require("../../config/mongodb");
 
+const toObjectId = (value) => {
+	try {
+		return new ObjectId(value);
+	} catch {
+		return null;
+	}
+};
+
 const createTask = async (req, res) => {
 	try {
 		const newTask = req?.body || {};
@@ -145,7 +153,11 @@ const getTasksForWorker = async (req, res) => {
 const getTaskById = async (req, res) => {
 	try {
 		const taskId = req?.params?.id;
-		const query = { _id: new ObjectId(taskId) };
+		const id = toObjectId(taskId);
+		if (!id) {
+			return res.status(404).send({ message: "Task not found!" });
+		}
+		const query = { _id: id };
 		const task = await tasksCollection.findOne(query);
 		if (!task) {
 			return res.status(404).send({ message: "Task not found!" });
