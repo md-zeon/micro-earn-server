@@ -3,3 +3,4 @@ node_modules
 microEarnServiceAccountKey.json
 convert.js
 .vercel
+.env*

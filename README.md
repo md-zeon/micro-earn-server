@@ -1,92 +1,237 @@
 # MicroEarn - Server Side
 
+![Express](https://img.shields.io/badge/Express-5-green)
+![Node](https://img.shields.io/badge/Node.js-22-blue)
+![MongoDB](https://img.shields.io/badge/MongoDB-47A248)
+![Firebase](https://img.shields.io/badge/Firebase-FFCA28)
+![Stripe](https://img.shields.io/badge/Stripe-635BFF)
+
+## Live API
+
+🔗 **Live API URL:** [https://micro-earn-server.vercel.app/](https://micro-earn-server.vercel.app/)
+
 ## Overview
 
-The server side of MicroEarn powers a micro-tasking platform that enables users to create, complete, and manage small online tasks for earning money. Built with Node.js, Express.js, and MongoDB, it provides a robust backend for user authentication, task management, payment processing, and real-time notifications. The server integrates with Firebase for secure authentication, Stripe for payments, and MongoDB for data persistence, ensuring a scalable and secure environment for Workers, Buyers, and Admins.
+MicroEarn is a micro-task marketplace where buyers post tasks and workers complete them for coin-based payments. This server handles **authentication, task management, submissions, payments (Stripe), withdrawals, notifications, and admin operations** for the MicroEarn platform.
 
-## 🌐 Live Site
+The server is built with **Express 5 (CommonJS)** and the raw **MongoDB Node driver** (no ODM), using **Firebase** for authentication and **Stripe** for payments.
 
-**Server URL:** [https://micro-earn-server.vercel.app/](https://micro-earn-server.vercel.app/)
+## Tech Stack
 
-## 🔐 Admin Credentials
+- **Express 5** – Web framework
+- **MongoDB** – Database (native `mongodb` driver, DB name: `microEarnDB`)
+- **Firebase Admin** – Authentication (ID token verification)
+- **Stripe** – Payment processing
+- **sanitize-html** – Rich text sanitization
+- **Vercel** – Hosting / deployment
 
-- **Email:** [admin@microearn.com](mailto:admin@microearn.com)
-- **Password:** Admin\@1234
+## Features
 
-## 📁 Server-Side GitHub Repository
+- 🔐 **User Authentication** – Firebase ID token verification (`verifyFirebaseToken`) with role-based guards (`verifyAdmin`, `verifyBuyer`, `verifyWorker`).
+- 📝 **Task Management** – Create, update, delete, and search tasks. Creating a task deducts the required coins from the buyer's balance **server-side**; deleting an active task refunds unfilled slot costs.
+- 💵 **Stripe Payments** – Payment intents, payment confirmation, and an idempotent webhook that credits purchased coins (per `event_id`).
+- 🧾 **Submission System** – Workers submit tasks; buyers approve/reject; approved submissions credit the worker's balance.
+- 🏦 **Withdrawals** – Workers request withdrawals (rate: 20 coins = $1, minimum 200 coins); admins approve/reject. Approval uses a guarded atomic balance update that can never drive a balance negative.
+- 📊 **Statistics** – Worker, buyer, and admin analytics endpoints.
+- 🔔 **Notifications** – Per-user notifications with read/unread tracking.
+- 🛡️ **Role-Based Access** – Buyer, Worker, and Admin role guards on every route.
+- 🧹 **Sanitization** – Rich text details are sanitized with `sanitize-html`.
 
-**Repository:** \[Insert your server-side GitHub repository link here]
+## API Endpoints
 
-## 🚀 Features
+### Base Route
 
-- **🔒 Secure Authentication with Firebase:** Token-based authentication with role enforcement (Worker, Buyer, Admin) using Firebase Admin SDK.
-- **🛡️ Role-Based Middleware:** Custom middleware (`verifyBuyer`, `verifyWorker`, `verifyAdmin`) to restrict route access securely.
-- **📋 Task Management:** Buyers can create, update, and delete tasks. Coin deductions/refunds handled automatically.
-- **📤 Submission Handling:** Workers submit task proof; submissions stored in MongoDB and linked to task progress.
-- **💰 Stripe Payment Integration:** Buyers can purchase coins securely via Stripe.
-- **💸 Withdrawal Processing:** Workers can request withdrawals (min 200 coins = \$10), approved by Admins.
-- **📥 Notification System:** Real-time alerts for approvals, rejections, and withdrawals.
-- **📊 Admin Statistics:** Aggregated stats like total users, payments, and coins.
-- **🧑‍💼 User Management:** Admins can manage users and tasks with full CRUD support.
-- **🔝 Top Workers Endpoint:** Fetches top 6 Workers by coins.
-- **🔐 Environment Variable Security:** Uses `dotenv` to secure sensitive information.
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| GET | `/` | Public | Health check (returns "MicroEarn Server is running...") |
 
-## 🧰 Tech Stack
+### Users
 
-- **Node.js** – Backend runtime
-- **Express.js** – Web framework
-- **MongoDB** – NoSQL database
-- **Firebase Admin SDK** – Authentication
-- **Stripe API** – Payment processing
-- **dotenv** – Environment configuration
-- **CORS** – Cross-origin resource sharing
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| POST | `/user` | Public | Create a user |
+| GET | `/user` | Admin | Get all users |
+| GET | `/user/role` | Authenticated | Get the current user's role |
+| GET | `/user/available-coins` | Authenticated | Get the current user's coin balance |
+| GET | `/user/me` | Authenticated | Get the current user's profile |
+| GET | `/user/top-workers` | Public | Get top workers |
+| GET | `/user/:id/public` | Public | Get a user's public profile |
+| PATCH | `/user/update-profile` | Authenticated | Update the current user's profile |
+| PATCH | `/user/update-role/:id` | Admin | Update a user's role |
+| DELETE | `/user/:id` | Admin | Delete a user |
 
-## 📌 Endpoints
+### Tasks
 
-| Endpoint                                  | Method | Description                  | Role Access   |
-| ----------------------------------------- | ------ | ---------------------------- | ------------- |
-| `/`                                       | GET    | Basic health check route     | Public        |
-| `/user`                                   | POST   | Add New User                 | Public        |
-| `/user`                                   | GET    | Get all users                | Admin         |
-| `/user/role`                              | GET    | Get user role                | Authenticated |
-| `/user/available-coins`                   | GET    | Get available coins          | Authenticated |
-| `/user/update-coins/:email`               | PATCH  | Update micro coins           | Authenticated |
-| `/user/:id`                               | DELETE | Delete a user                | Admin         |
-| `/user/update-role/:id`                   | PATCH  | Update user role             | Admin         |
-| `/user/top-workers`                       | GET    | Get top 6 workers            | Public        |
-| `/user/update-profile`                    | PATCH  | Update user profile          | Authenticated |
-| `/tasks`                                  | POST   | Create new task              | Buyer         |
-| `/tasks`                                  | GET    | Get all tasks                | Public        |
-| `/tasks/admin`                            | GET    | Get all tasks for admin      | Admin         |
-| `/tasks/my-tasks`                         | GET    | Get buyer's tasks            | Buyer         |
-| `/tasks/:id`                              | GET    | Get single task by ID        | Authenticated |
-| `/tasks/:id`                              | DELETE | Delete task                  | Buyer         |
-| `/tasks/:id`                              | PATCH  | Update task                  | Buyer         |
-| `/tasks/tasks-for-worker`                 | GET    | Get tasks for worker         | Worker        |
-| `/tasks/update-workers/:id`               | PATCH  | Update workers count         | Authenticated |
-| `/tasks/admin/:id`                        | DELETE | Delete task by admin         | Admin         |
-| `/payments/create-payment-intent`         | POST   | Create payment intent        | Authenticated |
-| `/payments`                               | POST   | Save payment info            | Buyer         |
-| `/payments`                               | GET    | Get all payments             | Buyer         |
-| `/submissions`                            | POST   | Submit task                  | Worker        |
-| `/submissions`                            | GET    | Get submissions              | Worker        |
-| `/submissions/status-update`              | PATCH  | Accept/reject submissions    | Buyer         |
-| `/submissions/buyer`                      | GET    | Get buyer's submissions      | Buyer         |
-| `/withdrawals`                            | POST   | Create withdrawal request    | Worker        |
-| `/withdrawals`                            | GET    | Get withdrawals              | Worker        |
-| `/withdrawals/admin/withdraw-requests`    | GET    | Get all withdraw requests    | Admin         |
-| `/withdrawals/admin/approve-withdraw/:id` | PATCH  | Approve withdraw request     | Admin         |
-| `/statistics/worker/earnings-stats`       | GET    | Worker earnings statistics   | Worker        |
-| `/statistics/worker/submission-stats`     | GET    | Worker submission statistics | Worker        |
-| `/statistics/buyer/task-stats`            | GET    | Buyer task statistics        | Buyer         |
-| `/statistics/buyer/payment-stats`         | GET    | Buyer payment statistics     | Buyer         |
-| `/statistics/admin/task-stats`            | GET    | Admin task statistics        | Admin         |
-| `/statistics/admin/user-stats`            | GET    | Admin user statistics        | Admin         |
-| `/statistics/admin/stats`                 | GET    | Admin total statistics       | Admin         |
-| `/statistics`                             | GET    | Total statistics data        | Public        |
-| `/notifications`                          | GET    | Get notifications            | Authenticated |
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| GET | `/tasks` | Public | List tasks (search, category, sort, pagination) |
+| GET | `/tasks/admin` | Admin | Get all tasks for the admin panel |
+| GET | `/tasks/my-tasks` | Buyer | Get tasks posted by the current buyer |
+| GET | `/tasks/task-categories` | Public | Get task categories |
+| GET | `/tasks/tasks-for-worker` | Worker | Get available tasks for workers |
+| POST | `/tasks` | Buyer | Create a task (**charges coins server-side**) |
+| PATCH | `/tasks/update-workers/:id` | Authenticated | Update worker assignments |
+| GET | `/tasks/:id` | Public | Get a single task |
+| PATCH | `/tasks/:id` | Buyer | Update a task |
+| DELETE | `/tasks/:id` | Buyer | Delete a task (**refunds if active**) |
+| DELETE | `/tasks/admin/:id` | Admin | Delete a task (admin) |
 
-## 🛠️ Installation
+### Payments
+
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| POST | `/payments/create-payment-intent` | Authenticated | Create a Stripe payment intent |
+| POST | `/payments` | Buyer | Record a payment |
+| GET | `/payments` | Buyer | Get the buyer's payment history |
+| POST | `/payments/webhook` | Stripe | Stripe webhook (raw body, idempotent coin credit) |
+
+### Submissions
+
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| POST | `/submissions` | Worker | Submit a task |
+| GET | `/submissions` | Worker | Get the worker's submissions |
+| PATCH | `/submissions/status-update` | Buyer | Approve / reject a submission |
+| GET | `/submissions/buyer` | Buyer | Get submissions on the buyer's tasks |
+
+### Withdrawals
+
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| POST | `/withdrawals` | Worker | Request a withdrawal |
+| GET | `/withdrawals` | Worker | Get the worker's withdrawal history |
+
+### Statistics
+
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| GET | `/statistics` | Public | Global platform statistics |
+| GET | `/statistics/worker/earnings-stats` | Worker | Worker earnings stats |
+| GET | `/statistics/worker/submission-stats` | Worker | Worker submission stats |
+| GET | `/statistics/buyer/task-stats` | Buyer | Buyer task stats |
+| GET | `/statistics/buyer/payment-stats` | Buyer | Buyer payment stats |
+| GET | `/statistics/admin/task-stats` | Admin | Admin task stats |
+| GET | `/statistics/admin/user-stats` | Admin | Admin user stats |
+| GET | `/statistics/admin/revenue-stats` | Admin | Admin revenue stats |
+| GET | `/statistics/admin/withdrawal-stats` | Admin | Admin withdrawal stats |
+| GET | `/statistics/admin/top-tasks` | Admin | Admin top tasks |
+| GET | `/statistics/admin/stats` | Admin | Admin overview stats |
+
+### Notifications
+
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| GET | `/notifications` | Authenticated | Get notifications (paginated, optional unread filter) |
+| PATCH | `/notifications/:id/read` | Authenticated | Mark a notification as read |
+| PATCH | `/notifications/read-all` | Authenticated | Mark all notifications as read |
+
+### Admin
+
+| Method | Endpoint | Access | Description |
+| ------ | -------- | ------ | ----------- |
+| GET | `/admin/users` | Admin | Get all users |
+| PATCH | `/admin/update-role/:id` | Admin | Update a user's role |
+| DELETE | `/admin/delete-user/:id` | Admin | Delete a user |
+| GET | `/admin/tasks` | Admin | Get all tasks |
+| PATCH | `/admin/approve-task/:id` | Admin | Approve a task |
+| PATCH | `/admin/reject-task/:id` | Admin | Reject a task |
+| DELETE | `/admin/delete-task/:id` | Admin | Delete a task |
+| GET | `/admin/withdraw-requests` | Admin | Get all withdrawal requests |
+| PATCH | `/admin/approve-withdraw/:id` | Admin | Approve a withdrawal request |
+
+## Database Schema
+
+Database: `microEarnDB`
+
+### Collections
+
+#### users
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `email` | string | User email (unique) |
+| `name` | string | Display name |
+| `role` | string | `buyer` / `worker` / `admin` |
+| `microCoins` | number | Coin balance |
+| `photoURL` | string | Profile picture |
+| `createdAt` | date | Account creation time |
+| `lastLoggedInAt` | date | Last login time |
+
+#### tasks
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `task_title` | string | Task title |
+| `task_detail` | string | Rich text description (sanitized) |
+| `submission_info` | string | Submission instructions |
+| `category` | string | Task category |
+| `task_image_url` | string | Task image |
+| `required_workers` | number | Total workers needed |
+| `total_workers` | number | Workers hired so far |
+| `payable_amount` | number | Coins per worker |
+| `completion_deadline` | date | Deadline |
+| `posted_by` | string | Buyer email |
+| `buyer_name` | string | Buyer display name |
+| `status` | string | `pending` / `active` / `completed` |
+| `createdAt` / `updatedAt` | date | Timestamps |
+
+#### submissions
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `task_id` | string | Referenced task |
+| `task_title` | string | Task title |
+| `payable_amount` | number | Coins earned if approved |
+| `worker_email` / `worker_name` | string | Worker identity |
+| `buyer_email` / `buyer_name` | string | Buyer identity |
+| `submission_details` | string | Work details |
+| `proof_img` | string | Proof image URL |
+| `status` | string | `pending` / `approved` / `rejected` |
+| `submission_date` / `updatedAt` | date | Timestamps |
+
+#### payments
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `transaction_id` | string | Stripe payment intent |
+| `event_id` | string | Stripe event id (idempotency key) |
+| `buyer_email` / `buyer_name` | string | Buyer identity |
+| `coins_purchased` | number | Coins bought |
+| `amount_paid` | number | Amount in USD |
+| `payment_method` | string | Payment method |
+| `status` | string | Payment status |
+| `payment_date` / `createdAt` | date | Timestamps |
+
+#### withdrawals
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `worker_email` / `worker_name` | string | Worker identity |
+| `withdrawal_coin` | number | Coins withdrawn |
+| `withdrawal_amount` | number | USD amount |
+| `payment_system` | string | Payout method |
+| `account_number` | string | Payout account |
+| `status` | string | `pending` / `approved` / `rejected` |
+| `withdraw_date` / `updatedAt` | date | Timestamps |
+
+#### notifications
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `message` | string | Notification text |
+| `toEmail` | string | Recipient |
+| `actionRoute` | string | Link target |
+| `time` | date | Sent time |
+| `read` | boolean | Read flag |
+| `readAt` | date | When read |
+
+## Environment Variables
+
+Create a `.env` file in the project root:
+
+```
+PORT=3000
+MONGODB_URI=mongodb+srv://<username>:<password>@cluster.mongodb.net/
+STRIPE_SECRET_KEY=sk_live_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+FB_SERVICE_KEY=<base64-encoded Firebase service account JSON>
+```
+
+## Installation
 
 ```bash
 git clone https://github.com/md-zeon/micro-earn-server.git
@@ -94,53 +239,38 @@ cd micro-earn-server
 npm install
 ```
 
-Create a `.env` file:
+## Run Locally
 
-```env
-PORT=3000
-MONGODB_URI=your_mongodb_connection_string
-STRIPE_SECRET_KEY=your_stripe_secret_key
-FB_SERVICE_KEY=your_base64_encoded_firebase_service_account_key
-```
-
-Start the server:
+Start the server (with `NODE_ENV=development` it also connects to MongoDB on boot):
 
 ```bash
 npm start
 ```
 
-## ☁️ Deployment
+Syntax-check all source files:
 
-- Hosted on Vercel: [https://micro-earn-server.vercel.app/](https://micro-earn-server.vercel.app/)
-- Ensure environment variables are configured properly in your hosting platform.
+```bash
+node --check app.js
+```
 
-## 🗃️ Database Structure
+## Deployment
 
-- **Users Collection:** `email`, `name`, `role`, `microCoins`, `photoURL`, `createdAt`, `lastLoggedInAt`
-- **Tasks Collection:** `title`, `details`, `image`, `required_workers`, `payable_amount`, `posted_by`, `status`
-- **Submissions Collection:** `task_id`, `task_title`, `worker_email`, `submission_details`, `status`
-- **Payments Collection:** `amount`, `buyer_email`, `payment_date`
-- **Withdrawals Collection:** `worker_email`, `withdrawal_amount`, `status`, `withdraw_date`
-- **Notifications Collection:** `message`, `toEmail`, `actionRoute`, `time`
+The API is deployed on **Vercel** (`vercel.json`). For local testing, set `NODE_ENV=development`; production relies on the external MongoDB Atlas cluster.
 
-## 📝 Notes
+## Testing & Verification
 
-- The client-side is hosted at: [https://micro-earn-7be08.web.app/](https://micro-earn-7be08.web.app/)
-- Sensitive data is securely handled with `.env` and verified.
-- Proper error handling with status codes: `401`, `400`, `403`, `404`, `500`
+- All 26 server files pass `node --check`.
+- Endpoints were cross-checked against the client's `src/api` hooks.
+- Security fixes verified: server-side task coin charging/refunds, guarded withdrawal approval, and removal of the self-grant coin endpoint.
 
-## 📄 License
+## Notes
 
-This project is for educational purposes only.
+- The Stripe webhook (`POST /payments/webhook`) is registered **before** `express.json()` and reads the raw body so signature verification works.
+- Task creation deducts coins atomically and fails with `400` if the buyer's balance is insufficient.
+- Deleting an active task refunds the cost of unfilled worker slots.
+- Withdrawal approval uses a guarded atomic update (`updateOne({ microCoins: { $gte: coins } }, ...)`) so balances can never go negative.
+- Coin credits from Stripe are idempotent per `event_id`.
 
-## 🤝 Contributing
+## License
 
-Contributions are welcome! Fork the repo and submit PRs for improvements.
-
-## 📬 Contact
-
-**Developer:** Zeanur Rahaman Zeon
-
-**Email:** [zeon.cse@gmail.com](mailto:zeon.cse@gmail.com)
-
-**LinkedIn:** [https://www.linkedin.com/in/zeanur-rahaman-zeon](https://www.linkedin.com/in/zeanur-rahaman-zeon)
+This project was created for educational purposes as part of the **Programming Hero Next Level Development** course.
