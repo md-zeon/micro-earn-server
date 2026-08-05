@@ -1,5 +1,15 @@
 const express = require("express");
 const cors = require("cors");
+const dns = require("dns");
+
+const configuredServers = dns.getServers();
+const usableServers = configuredServers.filter(
+	(s) => s !== "127.0.0.1" && s !== "0.0.0.0",
+);
+if (usableServers.length === 0) {
+	dns.setServers(["8.8.8.8", "1.1.1.1"]);
+}
+
 const { connectDB } = require("./config/mongodb");
 const paymentsController = require("./modules/payments/payments.controller");
 const userRoutes = require("./modules/user/user.routes");

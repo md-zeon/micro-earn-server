@@ -9,10 +9,13 @@ const creditCoinsForPayment = async ({
 	coins,
 	amountPaid,
 }) => {
-	const existing = await paymentsCollection.findOne({
-		$or: [{ transaction_id: paymentIntentId }, { event_id: eventId }],
-	});
-	if (existing) return { duplicate: true };
+const existing = await paymentsCollection.findOne({
+	$or: [
+		{ transaction_id: paymentIntentId },
+		...(eventId ? [{ event_id: eventId }] : []),
+	],
+});
+if (existing) return { duplicate: true };
 
 	const coinAmount = parseInt(coins, 10) || 0;
 	if (coinAmount > 0) {
