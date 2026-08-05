@@ -3,7 +3,26 @@ const {
 	usersCollection,
 	paymentsCollection,
 	tasksCollection,
+	withdrawalsCollection,
 } = require("../../config/mongodb");
+
+const monthKey = (date) => {
+	const d = new Date(date);
+	const month = d.toLocaleString("default", { month: "short" });
+	return `${month} ${d.getFullYear()}`;
+};
+
+const fillMonthBuckets = (data, valueKey, months = 12) => {
+	const byKey = new Map(data.map((item) => [item.name, item[valueKey] || 0]));
+	const now = new Date();
+	const buckets = [];
+	for (let i = months - 1; i >= 0; i--) {
+		const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+		const key = monthKey(d);
+		buckets.push({ name: key, [valueKey]: byKey.get(key) || 0 });
+	}
+	return buckets;
+};
 
 const getWorkerEarningsStatistics = async (req, res) => {
 	try {
@@ -36,7 +55,7 @@ const getWorkerEarningsStatistics = async (req, res) => {
 			}),
 		);
 
-		res.send(earningsData);
+		res.send(fillMonthBuckets(earningsData, "earnings"));
 	} catch (error) {
 		console.error("Failed to fetch worker earnings stats:", error);
 		res.status(500).send({ message: "Internal Server Error" });
@@ -145,7 +164,7 @@ const getBuyerPaymentStatistics = async (req, res) => {
 			}),
 		);
 
-		res.send(paymentData);
+		res.send(fillMonthBuckets(paymentData, "payments"));
 	} catch (error) {
 		console.error("Failed to fetch buyer payment stats:", error);
 		res.status(500).send({ message: "Internal Server Error" });
@@ -177,7 +196,7 @@ const getAdminTaskStatistics = async (req, res) => {
 			tasks,
 		}));
 
-		res.send(taskData);
+		res.send(fillMonthBuckets(taskData, "tasks"));
 	} catch (error) {
 		console.error("Failed to fetch admin task stats:", error);
 		res.status(500).send({ message: "Internal Server Error" });
@@ -203,6 +222,48 @@ const getAdminUserStatistics = async (req, res) => {
 		res.send(userData);
 	} catch (error) {
 		console.error("Failed to fetch admin user stats:", error);
+		res.status(500).send({ message: "Internal Server Error" });
+	}
+};
+
+const getAdminRevenueStatistics = async (req, res) => {
+	try {
+		const payments = await paymentsCollection.find().toArray();
+		const byMonth = {};
+		payments.forEach((payment) => {
+			const key = monthKey(payment.createdAt || payment.payment_date);
+			if (!byMonth[key]) byMonth[key] = 0;
+			byMonth[key] += Number(payment.amount_paid) || 0;
+		});
+		const data = Object.entries(byMonth).map(([name, revenue]) => ({
+			name,
+			revenue,
+		}));
+		res.send(fillMonthBuckets(data, "revenue"));
+	} catch (error) {
+		console.error("Failed to fetch admin revenue stats:", error);
+		res.status(500).send({ message: "Internal Server Error" });
+	}
+};
+
+const getAdminWithdrawalStatistics = async (req, res) => {
+	try {
+		const withdrawals = await withdrawalsCollection
+			.find({ status: "approved" })
+			.toArray();
+		const byMonth = {};
+		withdrawals.forEach((withdrawal) => {
+			const key = monthKey(withdrawal.updatedAt || withdrawal.withdraw_date);
+			if (!byMonth[key]) byMonth[key] = 0;
+			byMonth[key] += Number(withdrawal.withdrawal_amount) || 0;
+		});
+		const data = Object.entries(byMonth).map(([name, payout]) => ({
+			name,
+			payout,
+		}));
+		res.send(fillMonthBuckets(data, "payout"));
+	} catch (error) {
+		console.error("Failed to fetch admin withdrawal stats:", error);
 		res.status(500).send({ message: "Internal Server Error" });
 	}
 };
@@ -265,6 +326,8 @@ const statisticsController = {
 	getBuyerPaymentStatistics,
 	getAdminTaskStatistics,
 	getAdminUserStatistics,
+	getAdminRevenueStatistics,
+	getAdminWithdrawalStatistics,
 	getAdminTotalStatistics,
 	getTotalStatistics,
 };

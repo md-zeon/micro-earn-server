@@ -36,6 +36,9 @@ router.get(
 	tasksController.getTasksForWorker,
 );
 
+// Task categories (Public Route)
+router.get("/task-categories", tasksController.getTaskCategories);
+
 // Get single task by ID (Public Route)
 router.get("/:id", tasksController.getTaskById);
 

@@ -9,6 +9,8 @@ const toObjectId = (value) => {
 	}
 };
 
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const createTask = async (req, res) => {
 	try {
 		const newTask = req?.body || {};
@@ -28,21 +30,109 @@ const createTask = async (req, res) => {
 
 const getAllTasks = async (req, res) => {
 	try {
+		const {
+			search,
+			category,
+			sort,
+			minPay,
+			maxPay,
+			exclude,
+			page,
+			limit,
+		} = req?.query || {};
 		const query = { required_workers: { $gt: 0 } };
 
-		if (req?.query?.exclude) {
-			query._id = { $ne: new ObjectId(req.query.exclude) };
+		if (exclude) {
+			const id = toObjectId(exclude);
+			if (id) query._id = { $ne: id };
 		}
 
-		const limit = parseInt(req?.query?.limit, 10);
-		const tasks = tasksCollection.find(query).sort({ createdAt: -1 });
-		if (!Number.isNaN(limit) && limit > 0) {
-			tasks.limit(limit);
+		if (search && search.trim()) {
+			const regex = new RegExp(escapeRegex(search.trim()), "i");
+			query.$or = [{ task_title: regex }, { task_detail: regex }];
 		}
 
-		res.send(await tasks.toArray());
+		if (category) {
+			query.category = category;
+		}
+
+		if (minPay || maxPay) {
+			query.payable_amount = {};
+			if (minPay) query.payable_amount.$gte = parseInt(minPay, 10);
+			if (maxPay) query.payable_amount.$lte = parseInt(maxPay, 10);
+		}
+
+		let sortStage = { createdAt: -1 };
+		switch (sort) {
+			case "highest-pay":
+				sortStage = { payable_amount: -1 };
+				break;
+			case "lowest-pay":
+				sortStage = { payable_amount: 1 };
+				break;
+			case "deadline-soon":
+				sortStage = { completion_deadline: 1 };
+				break;
+			case "deadline-far":
+				sortStage = { completion_deadline: -1 };
+				break;
+			default:
+				sortStage = { createdAt: -1 };
+		}
+
+		const pageNum = Math.max(1, parseInt(page, 10) || 1);
+		const pageSize = Math.min(50, Math.max(1, parseInt(limit, 10) || 9));
+
+		const [total, data, boardStats] = await Promise.all([
+			tasksCollection.countDocuments(query),
+			tasksCollection
+				.find(query)
+				.sort(sortStage)
+				.skip((pageNum - 1) * pageSize)
+				.limit(pageSize)
+				.toArray(),
+			tasksCollection
+				.aggregate([
+					{ $match: { required_workers: { $gt: 0 } } },
+					{
+						$group: {
+							_id: null,
+							totalSlots: { $sum: "$required_workers" },
+							maxPay: { $max: "$payable_amount" },
+						},
+					},
+				])
+				.toArray(),
+		]);
+
+		res.send({
+			data,
+			total,
+			page: pageNum,
+			pageSize,
+			aggregate: {
+				totalSlots: boardStats[0]?.totalSlots || 0,
+				maxPay: boardStats[0]?.maxPay || 0,
+			},
+		});
 	} catch (err) {
-		// console.error("Error fetching tasks for worker:", err);
+		// console.error("Error fetching tasks:", err);
+		res.status(500).send({ message: "Internal Server Error" });
+	}
+};
+
+const getTaskCategories = async (req, res) => {
+	try {
+		const result = await tasksCollection
+			.aggregate([
+				{ $group: { _id: "$category" } },
+				{ $match: { _id: { $nin: [null, ""] } } },
+				{ $sort: { _id: 1 } },
+			])
+			.toArray();
+		res.send({ data: result.map((item) => item._id) });
+	} catch (err) {
+		// console.error("Error fetching task categories:", err);
 		res.status(500).send({ message: "Internal Server Error" });
 	}
 };
@@ -215,6 +305,7 @@ const deleteTaskByAdmin = async (req, res) => {
 const tasksController = {
 	createTask,
 	getAllTasks,
+	getTaskCategories,
 	getMyTasks,
 	deleteTask,
 	updateTask,
