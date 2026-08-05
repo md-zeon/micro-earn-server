@@ -1,6 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const { connectDB } = require("./config/mongodb");
+const paymentsController = require("./modules/payments/payments.controller");
 const userRoutes = require("./modules/user/user.routes");
 const tasksRoutes = require("./modules/tasks/tasks.routes");
 const paymentsRoutes = require("./modules/payments/payments.routes");
@@ -16,6 +17,15 @@ require("./config/stripe");
 
 // Middleware
 app.use(cors());
+
+// Stripe webhook needs the raw body for signature verification,
+// so register it before the JSON body parser
+app.post(
+	"/payments/webhook",
+	express.raw({ type: "application/json" }),
+	paymentsController.stripeWebhook,
+);
+
 app.use(express.json());
 
 async function run() {

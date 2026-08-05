@@ -9,6 +9,18 @@ const createWithdrawal = async (req, res) => {
 		const newWithdrawal = req?.body || {};
 		// console.log("New Withdrawal Payload:", newWithdrawal);
 		newWithdrawal.status = "pending";
+
+		// Server-side balance guard: coins are deducted once, on approval
+		const worker = await usersCollection.findOne({
+			email: newWithdrawal?.worker_email,
+		});
+		const requestedCoins = Number(newWithdrawal?.withdrawal_coin) || 0;
+		if ((worker?.microCoins || 0) < requestedCoins) {
+			return res
+				.status(400)
+				.send({ message: "Insufficient balance for this withdrawal" });
+		}
+
 		// Insert the withdrawal
 		const result = await withdrawalsCollection.insertOne(newWithdrawal);
 
